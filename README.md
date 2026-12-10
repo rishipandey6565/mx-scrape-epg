@@ -6,12 +6,12 @@ this script. GitHub Actions runs it before `image_downloader.py`.
 
 ## Channel selection
 
-Use one `mi.tv-slug=XMLTV-ID` pair per line in `filter.txt`:
+Use one `mi.tv-slug=IPTV-XMLTV-ID=EPGShare01-XMLTV-ID` entry per line in `filter.txt` (the third field is optional if a channel only uses IPTV/mi.tv):
 
 ```text
-fx=fx
-a-e-mundo=A&E
-hbo-plus-mexico=HBOPlusMéxico
+fx=FX=Canal.FX.(México)
+a-e-mundo=A&E=Canal.A&E.(México)
+hbo-plus-mexico=HBOPlusMéxico=Canal.HBO.Plus
 ```
 
 The left side remains the mi.tv URL slug, JSON filename and
@@ -23,20 +23,23 @@ are allowed. Invalid or duplicate entries are reported as configuration errors.
 
 ## Source priority and times
 
-The script downloads https://iptv-epg.org/files/epg-mx.xml once per run and uses
-IPTV first for every configured channel. If downloading or parsing fails, the
-channel is absent, or it has no usable programmes starting today in UTC-6, it
-tries mi.tv with the left-hand slug. Schedules are selected per channel, not
-mixed across sources. The existing mi.tv timing and formatting logic is retained.
+The script downloads `https://iptv-epg.org/files/epg-mx.xml` (primary) and
+`https://epgshare01.online/epgshare01/epg_ripper_MX1.xml.gz` (secondary) once per run.
+For every configured channel, it tries IPTV first; if downloading or parsing fails,
+the channel is absent, or it has no usable programmes starting today in UTC-6, it
+tries EPGShare01; if that also has no usable schedule today, it falls back to mi.tv
+with the left-hand slug. Schedules are selected per channel, not mixed across sources.
+The existing mi.tv timing and formatting logic is retained.
 
 Plain XML, gzip file bodies, and HTTP gzip compression are supported. Override
-the feed with `XMLTV_URL`, including a `.xml.gz` URL if needed.
+the feeds with `XMLTV_URL` and `SECONDARY_XMLTV_URL`, including `.xml.gz` URLs if needed.
 
-IPTV timestamps are converted from their supplied offset (usually UTC) to fixed
-UTC-6 before grouping by local date. The output window remains today, tomorrow,
-and yesterday's programmes ending after 23:00. Explicit stop times are preserved;
+XMLTV timestamps are converted from their supplied offset (usually UTC or `-0600`) to fixed
+UTC-6 before grouping by local date. XMLTV sources output all available dates from today
+onward (plus yesterday's programmes ending after 23:00). Explicit stop times are preserved;
 missing stops use the next programme or one hour for the last programme. Invalid
 programme timestamps are skipped and counted. Separate episodes are not merged.
+mi.tv retains its today, tomorrow, and yesterday-after-23:00 window.
 
 ## JSON fields
 

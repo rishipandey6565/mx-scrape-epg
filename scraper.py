@@ -28,6 +28,7 @@ import requests
 from bs4 import BeautifulSoup
 
 DEFAULT_URL = 'https://iptv-epg.org/files/epg-mx.xml'
+SECONDARY_URL = 'https://epgshare01.online/epgshare01/epg_ripper_MX1.xml.gz'
 
 
 def timestamp(value):
@@ -115,13 +116,17 @@ def read_channels(path):
             line = line.strip()
             if not line or line.startswith('#'):
                 continue
-            slug, separator, xmltv_id = line.partition('=')
-            slug, xmltv_id = slug.strip(), xmltv_id.strip()
-            if not separator or not re.fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*', slug) or not xmltv_id:
-                raise ValueError(f'{path}:{number}: expected mi.tv-slug=XMLTV-ID')
+            parts = [part.strip() for part in line.split('=')]
+            if len(parts) not in (2, 3):
+                raise ValueError(f'{path}:{number}: expected mi.tv-slug=IPTV-ID[=EPGSHARE-ID]')
+            slug = parts[0]
+            iptv_id = parts[1]
+            epgshare_id = parts[2] if len(parts) == 3 else ''
+            if not re.fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*', slug) or (not iptv_id and not epgshare_id):
+                raise ValueError(f'{path}:{number}: expected mi.tv-slug=IPTV-ID[=EPGSHARE-ID]')
             if slug in channels:
                 raise ValueError(f'{path}:{number}: duplicate channel {slug}')
-            channels[slug] = xmltv_id
+            channels[slug] = (iptv_id, epgshare_id)
     return channels
 
 
@@ -129,14 +134,13 @@ def format_xmltv_schedule(channel, feed, xmltv_id, now=None):
     now = now or datetime.now(MX_TZ)
     today = now.date()
     yesterday = today - timedelta(days=1)
-    tomorrow = today + timedelta(days=1)
     cutoff = datetime.combine(yesterday, datetime.min.time()).replace(tzinfo=MX_TZ) + timedelta(hours=23)
     cid = feed.channel_id(xmltv_id)
     output = {'channel': feed.names.get(cid, xmltv_id)}
     seen = set()
     for show in feed.shows(xmltv_id, MX_TZ):
         date = show['start_dt'].date()
-        if date not in (today, tomorrow) and not (date == yesterday and show['end_dt'] > cutoff):
+        if date < yesterday or (date == yesterday and show['end_dt'] <= cutoff):
             continue
         item = {
             'show': show['name'],
@@ -361,20 +365,31 @@ def format_schedule(channel, sorted_shows, now=None):
         
     return final_output
 
-def process_channel(channel, schedule_dir, primary=None, xmltv_id=None):
+def process_channel(channel, schedule_dir, primary=None, secondary=None, iptv_id=None, epgshare_id=None):
     try:
         schedule = {}
         today = datetime.now(MX_TZ).date().isoformat()
-        if primary is not None:
+        source = None
+        if primary is not None and iptv_id:
             try:
-                schedule = format_xmltv_schedule(channel, primary, xmltv_id or channel)
+                candidate = format_xmltv_schedule(channel, primary, iptv_id)
+                if candidate.get(today):
+                    schedule = candidate
+                    source = "IPTV"
+                    logger.info(f"[IPTV] {channel}: Using XMLTV schedule.")
             except Exception as exc:
                 logger.warning(f"IPTV failed for {channel}: {exc}")
-        source = "IPTV"
-        if schedule.get(today):
-            logger.info(f"[IPTV] {channel}: Using XMLTV schedule.")
-        else:
-            logger.info(f"[FALLBACK] {channel}: No usable IPTV schedule today; trying mi.tv.")
+        if source is None and secondary is not None and epgshare_id:
+            try:
+                candidate = format_xmltv_schedule(channel, secondary, epgshare_id)
+                if candidate.get(today):
+                    schedule = candidate
+                    source = "EPGShare01"
+                    logger.info(f"[EPGShare01] {channel}: Using secondary XMLTV schedule.")
+            except Exception as exc:
+                logger.warning(f"EPGShare01 failed for {channel}: {exc}")
+        if source is None:
+            logger.info(f"[FALLBACK] {channel}: No usable XMLTV schedule today; trying mi.tv.")
             source = "mi.tv"
             schedule = generate_channel_schedule(channel)
         if schedule:
@@ -420,8 +435,16 @@ def main():
         primary = XMLTVFeed.download(os.environ.get("XMLTV_URL", DEFAULT_URL))
         logger.info(f"Loaded IPTV primary: {len(primary.channels)} channels; {primary.skipped} invalid programmes skipped.")
     except Exception as exc:
-        logger.warning(f"IPTV unavailable; falling back to mi.tv: {exc}",
-                       extra={"terminal": "IPTV unavailable — using mi.tv."})
+        logger.warning(f"IPTV unavailable; falling back to secondary/mi.tv: {exc}",
+                       extra={"terminal": "IPTV unavailable — trying secondary/mi.tv."})
+
+    secondary = None
+    try:
+        secondary = XMLTVFeed.download(os.environ.get("SECONDARY_XMLTV_URL", SECONDARY_URL))
+        logger.info(f"Loaded EPGShare01 secondary: {len(secondary.channels)} channels; {secondary.skipped} invalid programmes skipped.")
+    except Exception as exc:
+        logger.warning(f"EPGShare01 unavailable; falling back to mi.tv: {exc}",
+                       extra={"terminal": "EPGShare01 unavailable — using mi.tv."})
 
     successful = []
     failed = []
@@ -437,7 +460,8 @@ def main():
                 extra={"terminal": f"Scraping {len(channels)} channels..."})
     with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
         future_to_channel = {
-            executor.submit(process_channel, ch, schedule_dir, primary, channels[ch]): ch for ch in channels
+            executor.submit(process_channel, ch, schedule_dir, primary, secondary, iptv_id, epgshare_id): ch
+            for ch, (iptv_id, epgshare_id) in channels.items()
         }
         for future in concurrent.futures.as_completed(future_to_channel):
             ch = future_to_channel[future]
