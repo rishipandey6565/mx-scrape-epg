@@ -94,3 +94,24 @@ jobs:
             tar -xzf /tmp/image-state.tar.gz -C /data/programaciontv/image-state/
             rm /tmp/schedule.tar.gz /tmp/images.tar.gz /tmp/image-state.tar.gz
           '
+
+      - name: Trigger Site Build Webhook
+        env:
+          WEBHOOK_URL: http://129.213.80.126:9000/hooks/deploy-programaciontv
+          WEBHOOK_SECRET: ${{ secrets.DEPLOY_WEBHOOK_SECRET }}
+        run: |
+          set -euo pipefail
+          PAYLOAD='{"ref":"refs/heads/main","source":"github-actions"}'
+          CURL_ARGS=(
+            -fsS
+            -X POST
+            -H "Content-Type: application/json"
+            -H "X-GitHub-Event: push"
+            -d "$PAYLOAD"
+          )
+          if [ -n "$WEBHOOK_SECRET" ]; then
+            SIG256="sha256=$(printf '%s' "$PAYLOAD" | openssl dgst -sha256 -hmac "$WEBHOOK_SECRET" | awk '{print $NF}')"
+            SIG1="sha1=$(printf '%s' "$PAYLOAD" | openssl dgst -sha1 -hmac "$WEBHOOK_SECRET" | awk '{print $NF}')"
+            CURL_ARGS+=(-H "X-Hub-Signature-256: $SIG256" -H "X-Hub-Signature: $SIG1")
+          fi
+          curl "${CURL_ARGS[@]}" "$WEBHOOK_URL"

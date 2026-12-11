@@ -97,11 +97,14 @@ class XMLTVFeed:
         return cls(response.content)
 
     def channel_id(self, xmltv_id):
-        requested = xmltv_id if xmltv_id.lower().endswith('.mx') else xmltv_id + '.mx'
-        if requested in self.channels:
-            return requested
-        matches = self.ids.get(requested.casefold(), set())
-        return next(iter(matches)) if len(matches) == 1 else None
+        candidates = [xmltv_id, xmltv_id + '.mx'] if xmltv_id.lower().endswith('.mx') else [xmltv_id + '.mx', xmltv_id]
+        for candidate in candidates:
+            if candidate in self.channels:
+                return candidate
+            matches = self.ids.get(candidate.casefold(), set())
+            if len(matches) == 1:
+                return next(iter(matches))
+        return None
 
     def shows(self, xmltv_id, tz):
         cid = self.channel_id(xmltv_id)
