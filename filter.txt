@@ -15,7 +15,7 @@ tcm=TCM=Canal.TCM.(México)
 golf-channel=golf-channel=Canal.Golf.Channel.(Latinoamérica)
 cnn-en-espanol=CNNenEspañol=Canal.CNN.en.Español
 el-financiero-bloomberg=ElFinancieroBloomberg=Canal.Bloomberg
-bbc-world=bbc-world=Canal.BBC.World.News
+bbc-world=bbc-world=Canal.BBC.World.News.mx
 nuestra-tele-noticias-24hs=nuestra-tele-noticias-24hs=Canal.NTN24.(Nuestra.Tele.Noticias.24.Horas)
 antena3=antena3=Canal.Antena.3
 galicia-tv=galicia-tv=Canal.Galicia.TV
